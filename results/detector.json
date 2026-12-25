@@ -1,0 +1,18 @@
+{
+  "train_records": {
+    "records": 22,
+    "labelled_beats": 51021,
+    "missed": 172,
+    "false_alarms": 423,
+    "sensitivity": 0.9966,
+    "precision": 0.9917
+  },
+  "test_records": {
+    "records": 22,
+    "labelled_beats": 49712,
+    "missed": 71,
+    "false_alarms": 56,
+    "sensitivity": 0.9986,
+    "precision": 0.9989
+  }
+}

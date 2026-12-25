@@ -1,0 +1,43 @@
+{
+  "Normal": {
+    "beats": 44259,
+    "recall": 0.967,
+    "precision": 0.963,
+    "f1": 0.965
+  },
+  "Supraventricular": {
+    "beats": 1837,
+    "recall": 0.145,
+    "precision": 0.263,
+    "f1": 0.187
+  },
+  "Ventricular": {
+    "beats": 3609,
+    "recall": 0.929,
+    "precision": 0.816,
+    "f1": 0.869
+  },
+  "accuracy": 0.934,
+  "macro_f1": 0.674,
+  "without_record_202": {
+    "Normal": {
+      "beats": 42139,
+      "recall": 0.968,
+      "precision": 0.961,
+      "f1": 0.965
+    },
+    "Supraventricular": {
+      "beats": 1777,
+      "recall": 0.128,
+      "precision": 0.247,
+      "f1": 0.169
+    },
+    "Ventricular": {
+      "beats": 3548,
+      "recall": 0.94,
+      "precision": 0.816,
+      "f1": 0.874
+    },
+    "macro_f1": 0.669
+  }
+}
