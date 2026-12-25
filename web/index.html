@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ECG beat monitor</title>
+<style>
+  :root { --bg:#f6f7f5; --panel:#fff; --ink:#1c2523; --soft:#5d6a67; --line:#d9dfdc; --grid:#eef1ef;
+          --trace:#14524a; --early:#9a6200; --danger:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 "Segoe UI",system-ui,sans-serif; }
+  main { max-width:1100px; margin:0 auto; padding:20px; }
+  header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:end; justify-content:space-between; margin-bottom:16px; }
+  h1 { font-size:22px; margin:0; }
+  p { margin:0; color:var(--soft); }
+  .controls { display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+  label { font-size:13px; color:var(--soft); display:grid; gap:3px; }
+  select, button { font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--ink); }
+  button { background:var(--trace); border-color:var(--trace); color:#fff; min-width:84px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  :focus-visible { outline:3px solid #7fb8ae; outline-offset:2px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; }
+  .screen { padding:12px; }
+  canvas { display:block; width:100%; height:270px; }
+  .status { padding:10px 14px; margin-bottom:12px; font-weight:600; border-left:5px solid var(--trace); }
+  .status.danger { border-left-color:var(--danger); color:var(--danger); }
+  .numbers { display:grid; grid-template-columns:repeat(4,1fr); margin:12px 0; }
+  .numbers div { padding:12px 16px; border-left:1px solid var(--line); }
+  .numbers div:first-child { border-left:0; }
+  .numbers b { display:block; font-size:30px; line-height:1.2; font-variant-numeric:tabular-nums; }
+  .numbers span { font-size:13px; color:var(--soft); }
+  .early { color:var(--early); } .danger { color:var(--danger); }
+  h2 { font-size:16px; margin:0 0 8px; }
+  .events { padding:14px 16px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:6px 8px 6px 0; border-top:1px solid var(--line); }
+  th { font-size:13px; font-weight:600; color:var(--soft); border-top:0; }
+  footer { margin-top:14px; font-size:13px; color:var(--soft); }
+  @media (max-width:640px) { .numbers { grid-template-columns:repeat(2,1fr); } .numbers div:nth-child(3) { border-left:0; }
+    .numbers div:nth-child(n+3) { border-top:1px solid var(--line); } canvas { height:210px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>ECG beat monitor</h1>
+      <p id="about">Choose a recording and press Start.</p>
+    </div>
+    <div class="controls">
+      <label>Recording <select id="record"></select></label>
+      <label>Speed <select id="speed"><option value="1">1x</option><option value="4">4x</option><option value="8">8x</option></select></label>
+      <button id="go" disabled>Start</button>
+    </div>
+  </header>
+
+  <div class="panel status" id="status" role="status">Stopped</div>
+  <div class="panel screen"><canvas id="screen" role="img" aria-label="Moving ECG trace with each beat marked"></canvas></div>
+  <div class="panel numbers">
+    <div><b id="rate">--</b><span>Heart rate (beats per minute)</span></div>
+    <div><b id="n0">0</b><span>Normal beats</span></div>
+    <div><b id="n1" class="early">0</b><span>S: supraventricular</span></div>
+    <div><b id="n2" class="danger">0</b><span>V: ventricular</span></div>
+  </div>
+  <section class="panel events">
+    <h2>Latest unusual beats</h2>
+    <table><thead><tr><th>Time</th><th>Model says</th><th>Cardiologist label</th></tr></thead>
+    <tbody id="events"><tr><td colspan="3">None yet</td></tr></tbody></table>
+  </section>
+  <footer>Student project on recordings from the MIT-BIH Arrhythmia Database. Not a medical device. The model finds most ventricular beats but misses most supraventricular beats.</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id), SECONDS = 10, RATE = 180;
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+let classes = [], source = null, wave = [], beats = [], now = 0, counts = [0, 0, 0], events = [], last = [];
+const clock = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+
+function draw() {
+  const c = $("screen"), scale = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  c.width = w * scale; c.height = h * scale;
+  const g = c.getContext("2d"); g.scale(scale, scale);
+  const start = Math.max(now - SECONDS, 0), x = t => (t - start) / SECONDS * w;
+  g.font = "12px Segoe UI, sans-serif"; g.textAlign = "left";
+  for (let s = Math.ceil(start); s < start + SECONDS; s++) {
+    g.strokeStyle = css("--grid"); g.beginPath(); g.moveTo(x(s), 0); g.lineTo(x(s), h - 20); g.stroke();
+    if (s % 2 === 0) { g.fillStyle = css("--soft"); g.fillText(clock(s).slice(0, -2), x(s) + 3, h - 5); }
+  }
+  if (!wave.length) return;
+  const sorted = Float64Array.from(wave, p => p[1]).sort(), low = sorted[0], high = sorted[sorted.length - 1];
+  const y = v => 34 + (high - v) / Math.max(high - low, 0.5) * (h - 64);
+  g.strokeStyle = css("--trace"); g.lineWidth = 1.6; g.lineJoin = "round"; g.beginPath();
+  wave.forEach(([t, v], i) => i ? g.lineTo(x(t), y(v)) : g.moveTo(x(t), y(v))); g.stroke();
+  g.textAlign = "center"; g.font = "600 14px Segoe UI, sans-serif";
+  for (const b of beats) {
+    g.fillStyle = [css("--soft"), css("--early"), css("--danger")][b.model];
+    g.fillText("NSV"[b.model], x(b.t), 16);
+    if (b.model) g.fillRect(x(b.t) - 8, 20, 16, 3);
+  }
+}
+
+function show(m) {
+  m.wave.forEach((v, i) => wave.push([m.t + i / RATE, v]));
+  now = m.t + m.wave.length / RATE;
+  wave = wave.filter(p => p[0] > now - SECONDS);
+  beats = beats.concat(m.beats).filter(b => b.t > now - SECONDS);
+  for (const b of m.beats) {
+    counts[b.model]++; last = last.concat(b.model).slice(-10);
+    if (b.model) events.unshift(b);
+  }
+  if (m.beats.length) {
+    counts.forEach((n, i) => $("n" + i).textContent = n);
+    events = events.slice(0, 8);
+    if (events.length) $("events").innerHTML = events.map(b =>
+      `<tr><td>${clock(b.t)}</td><td class="${b.model === 2 ? "danger" : "early"}">${classes[b.model]}</td><td>${classes[b.label] || "Not a labelled beat"}</td></tr>`).join("");
+  }
+  $("rate").textContent = m.rate ?? "--";
+  const v = last.filter(k => k === 2).length, run = last.slice(-3).length === 3 && last.slice(-3).every(k => k === 2);
+  $("status").className = "panel status" + (run || v > 2 ? " danger" : "");
+  $("status").textContent = run ? "Alert: three or more ventricular beats in a row"
+    : v > 2 ? `Alert: ${v} of the last 10 beats are ventricular` : now < 4 ? "Learning this patient's normal beat" : "No alert";
+  draw();
+}
+
+function stop(text) {
+  if (source) source.close();
+  source = null; $("go").textContent = "Start"; $("status").textContent = text; $("status").className = "panel status";
+}
+$("go").onclick = () => {
+  if (source) return stop("Stopped");
+  wave = []; beats = []; counts = [0, 0, 0]; events = []; last = [];
+  counts.forEach((_, i) => $("n" + i).textContent = 0);
+  $("events").innerHTML = '<tr><td colspan="3">None yet</td></tr>';
+  $("about").textContent = `Playing test recording ${$("record").value}. The model was not trained on it.`;
+  $("go").textContent = "Stop";
+  source = new EventSource(`/stream?record=${$("record").value}&speed=${$("speed").value}`);
+  source.onmessage = e => show(JSON.parse(e.data));
+  source.onerror = () => stop("Recording finished or connection lost");
+};
+$("record").onchange = $("speed").onchange = () => { if (source) { stop("Stopped"); $("go").click(); } };
+addEventListener("resize", draw);
+fetch("/info").then(r => r.json()).then(info => {
+  classes = info.classes;
+  $("record").innerHTML = info.records.map(r => `<option${r === 200 ? " selected" : ""}>${r}</option>`).join("");
+  $("go").disabled = false;
+  draw();
+});
+</script>
+</body>
+</html>
